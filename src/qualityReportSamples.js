@@ -5,8 +5,9 @@ export function reportSamplePage(report,ruleId,status,page=1,pageSize=10){
   const task=report.sampleExecution;if(!task)return [];
   const n=Number(report.sampleCount||0),processed=Number(report.checkedSampleCount||0);
   if(status==='NOT_SELECTED'||status==='NOT_RUN'){
-    const start=status==='NOT_SELECTED'?plannedCount(task.configSnapshot):processed;
-    const end=status==='NOT_SELECTED'?n:plannedCount(task.configSnapshot);
+    const planned=task.taskType==='数据质检'?plannedCount(task.configSnapshot):processed;
+    const start=status==='NOT_SELECTED'?planned:processed;
+    const end=status==='NOT_SELECTED'?n:planned;
     return Array.from({length:Math.max(0,Math.min(pageSize,end-start-(page-1)*pageSize))},(_,i)=>wrap(versionSample(task,start+(page-1)*pageSize+i)));
   }
   const period=task.taskType==='数据质检'?60:Array.from({length:60},(_,i)=>i).filter(i=>sampleOutcome(task,i).included).length;

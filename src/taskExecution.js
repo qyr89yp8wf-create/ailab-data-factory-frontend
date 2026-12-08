@@ -135,9 +135,12 @@ export function advanceExecution(task){
   return {...task,execution,executionSummary,status,updated:stamp(Date.now()),progress:planned?Math.round(processed/planned*100):0,currentStage:finished?'执行结束':tick%3===1?'样本处理中':tick%3===2?'异常请求重试中':'样本结果写入中',apiUsage:{model:executionSummary.modelAttemptCount,image:executionSummary.imageAttemptCount,tokens:null}};
 }
 export function stopExecution(task){return {...task,status:'已终止',currentStage:'用户终止',updated:stamp(Date.now()),output:'未提交正式版本'};}
+function outputCheckCount(config,total){
+  return config.qualityScope==='sample'?Math.ceil(total*Number(config.samplingRatio??10)/100):total;
+}
 export function qualityExecutionMetadata(task){
   const s=summarizeExecution(task),v=task.configSnapshot,ruleSnapshot=freezeRules(v.qualityRules);
-  const checked=task.taskType==='数据质检'?s.processedSampleCount:s.outputSampleCount;
+  const checked=task.taskType==='数据质检'?s.processedSampleCount:outputCheckCount(v,s.outputSampleCount);
   const hits=new Map();
   const counts=new Map(ruleSnapshot.filter(r=>!isDistribution(r)).map(r=>[r.id,{}]));
   const period=task.taskType==='数据质检'?60:Array.from({length:60},(_,i)=>i).filter(i=>sampleOutcome(task,i).included).length;
@@ -145,11 +148,14 @@ export function qualityExecutionMetadata(task){
     const weight=Math.floor((checked-1-slot)/period)+1;
     for(const r of versionSample(task,slot).ruleResults){const c=counts.get(r.id);if(c)c[r.status]=(c[r.status]||0)+weight;hits.set(r.id,(hits.get(r.id)||0)+(r.objects||[]).filter(o=>o.status==='FAIL').length*weight);}
   }
-  const notSelected=task.taskType==='数据质检'?Math.max(0,count(v.sourceVersion?.samples)-plannedCount(v)):0;
+  const notSelected=task.taskType==='数据质检'?Math.max(0,count(v.sourceVersion?.samples)-plannedCount(v)):Math.max(0,s.outputSampleCount-checked);
   const notRun=task.taskType==='数据质检'?Math.max(0,plannedCount(v)-checked):0;
   const ruleSummaries=ruleSnapshot.filter(r=>!isDistribution(r)).map(r=>({...ruleSummary(r,{...counts.get(r.id),NOT_SELECTED:notSelected,NOT_RUN:notRun}),hitCount:hits.get(r.id)||0}));
   const labelSnapshot=v.labelSnapshot||templateLabelSnapshot(v.templateProfile?.configuration||v.templateProfile?.documentSnapshot||{},v.modality);
   return {protocolVersion:2,mock:true,executionTrackingVersion:2,executionStatus:task.status,executionRange:v.qualityScope==='sample'?'sample':'full',sampleCount:s.outputSampleCount,checkedSampleCount:checked,errorSampleCount:s.retainedErrorCount,uncheckedSampleCount:notSelected+notRun,notSelectedSampleCount:notSelected,notRunSampleCount:notRun,coverageGaps:[],ruleSnapshot,ruleSummaries,distributionRules:ruleSnapshot.filter(isDistribution),labelSnapshot,distributions:mockLabelDistributions(labelSnapshot,checked),templateId:v.templateProfile?.id||v.templateId,templateVersion:v.templateProfile?.version||'未记录',sampleExecution:task};
+}
+export function logSampleId(task,index){
+  return task.taskType==='数据质检'?qualitySourceSampleId(task,index):`SAMPLE-${task.id}-${String(index+1).padStart(7,'0')}`;
 }
 function qualitySourceSampleId(task,index){
   const identity=task.configSnapshot?.sourceSampleIdentity;
@@ -183,6 +189,8 @@ export function versionSample(task,outputIndex){
   }
   const id=task.taskType==='数据质检'?qualitySourceSampleId(task,index):`SAMPLE-${task.id}-${String(index+1).padStart(7,'0')}`;
   if(task.taskType==='数据质检'&&index>=task.execution.processed)return {sampleId:id,executionStatus:index>=plannedCount(task.configSnapshot)?'NOT_SELECTED':'NOT_RUN',ruleResults:mockRuleResults(task.configSnapshot.qualityRules,index,{notChecked:index>=plannedCount(task.configSnapshot)?'NOT_SELECTED':'NOT_RUN'})};
+  if(task.taskType!=='数据质检'&&task.configSnapshot.qualityScope==='sample'&&outputIndex>=outputCheckCount(task.configSnapshot,task.executionSummary?.outputSampleCount??0))
+    return {sampleId:id,executionStatus:'NOT_SELECTED',ruleResults:mockRuleResults(task.configSnapshot.qualityRules,index,{notChecked:'NOT_SELECTED'})};
   const out=sampleOutcome(task,index);
   const bc=out.failed?badcaseAt(task,index):null;
   return {sampleId:id,sourceSampleId:upstreamSampleId(task,index),badcaseId:bc?.id||null,executionStatus:out.failed?'ERROR':'SUCCESS',ruleResults:!autoQualityEnabled(task.configSnapshot)?[]:mockRuleResults(task.configSnapshot.qualityRules,index,{failedRuleId:out.failed?task.execution.steps[out.failedStep]?.ruleId:null,missingInput:out.failed&&!task.execution.steps[out.failedStep]?.quality,modality:task.modality,enhanced:task.taskType==='数据增强'||task.configSnapshot.sourceEnhanced===true,privacyPolicy:task.configSnapshot.privacyPolicy||[]})};

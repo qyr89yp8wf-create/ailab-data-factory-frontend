@@ -1,3 +1,4 @@
+import {templateReferences,canDeleteTemplate} from './templateReferences.js';
 import DocumentFirstStep from './DocumentFirstStep';
 import {FormModelConfig,ModelConfigField} from './ModelConfigField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -85,16 +86,6 @@ const BACKGROUND_GENERATION_SEMANTIC_PROMPT = `你是“底图生成法文档模
 
 【建议执行阶段】
 本提示词用于完整表达产品目标。正式实现可拆分为：①底图分区与图层解析；②固定/动态文字分类及绑定；③字段生成规则编排；④字段质检、跨字段关系与隐私策略生成；⑤视觉位置和 JSON 契约复核。`;
-
-const TEMPLATE_TASK_REFERENCES = {
-  'DOC-TPL-FICT-CUSTOMS-MOCK': ['进口装箱单批量合成任务', '装箱单覆盖短板扩增任务'],
-  'CONVTPL-LOGISTICS-DEMO-V2': ['物流客服多轮对话合成任务'],
-  'COLDTPL-REEFER-MODEL-DEMO-V2': ['冷链温湿度异常序列合成任务'],
-};
-
-function taskReferences(templateId) {
-  return TEMPLATE_TASK_REFERENCES[templateId] || [];
-}
 
 function PageHeader({ actions }) {
   return <Flex justify="space-between" align="flex-start" className="page-header"><div><Title level={3}>模板中心</Title><Text type="secondary">把种子数据处理成可编辑、可试运行、可发布的生成模板</Text></div><Space>{actions}</Space></Flex>;
@@ -350,7 +341,7 @@ function DocumentTemplateCreatePage({ onBack, onCreated, onUpdated, existingJob 
   </div>;
 }
 
-export function TemplateCenter({ onCreatingChange, creating = false }) {
+export function TemplateCenter({ onCreatingChange, creating = false, tasks=[] }) {
   const [jobs, setJobs] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [conversationTemplates, setConversationTemplates] = useState([]);
@@ -448,13 +439,18 @@ export function TemplateCenter({ onCreatingChange, creating = false }) {
       const publishable=!processing&&job.status!=='failed'&&(job.result?.draft_status==='trial_completed'||['PASS','REVIEW'].includes(trialStatus))&&templatePrivacyCheck(trialReport).passed;
       return {key:`document-draft/${job.id}`,id:job.id,name:job.name,dataType:'文档类图像',businessType:job.business_type||'-',status:'草稿',publishable,processing,summary:`${job.result?.cell_count||0} 格 · ${job.result?.field_count||0} 字段`,updatedAt:formatDateTime(job.updated_at||job.created_at),kind:'document-draft',raw:job};
     });
-    const documentPublishedRows=templates.map(item=>({key:`document-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'文档类图像',businessType:item.business_type||'-',status:'已发布',taskReferences:taskReferences(item.template_id),summary:item.execution_engine==='customs_modular_monolith/v1'?`${item.capability_summary?.content_fields||'50+'} 字段 · 专用适配器`:`${item.cell_count||0} 格 · ${item.field_count||0} 字段`,updatedAt:formatDateTime(item.updated_at||item.created_at),kind:'document-published',raw:item}));
+    const documentPublishedRows=templates.map(item=>({key:`document-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'文档类图像',businessType:item.business_type||'-',status:'已发布',summary:item.execution_engine==='customs_modular_monolith/v1'?`${item.capability_summary?.content_fields||'50+'} 字段 · 专用适配器`:`${item.cell_count||0} 格 · ${item.field_count||0} 字段`,updatedAt:formatDateTime(item.updated_at||item.created_at),kind:'document-published',raw:item}));
     const conversationDraftRows=conversationDrafts.map(item=>({key:`conversation-draft/${item.draft_id}`,id:item.draft_id,name:item.name||item.configuration?.identity?.name||'未命名对话模板',dataType:'对话',businessType:item.business_type||item.configuration?.identity?.business_type||item.scenario_type||'智能客服',status:'草稿',publishable:['PASS','REVIEW'].includes(item.trial_status)&&templatePrivacyCheck(item.trial_run?.rule_report).passed,processing:false,summary:`${item.rule_card_count||0} 规则卡 · ${item.tool_count||0} 工具`,updatedAt:formatDateTime(item.updated_at),kind:'conversation-draft',raw:item}));
-    const conversationPublishedRows=conversationTemplates.map(item=>({key:`conversation-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'对话',businessType:item.business_type||item.scenario_type||'智能客服',status:'已发布',taskReferences:taskReferences(item.template_id),summary:`${item.rule_card_count||0} 规则卡 · ${item.tool_count||0} 工具`,updatedAt:formatDateTime(item.updated_at),kind:'conversation-published',raw:item}));
+    const conversationPublishedRows=conversationTemplates.map(item=>({key:`conversation-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'对话',businessType:item.business_type||item.scenario_type||'智能客服',status:'已发布',summary:`${item.rule_card_count||0} 规则卡 · ${item.tool_count||0} 工具`,updatedAt:formatDateTime(item.updated_at),kind:'conversation-published',raw:item}));
     const coldDraftRows=coldChainDrafts.map(item=>({key:`time-draft/${item.draft_id}`,id:item.draft_id,name:item.name,dataType:'时序',businessType:item.business_type||'传感器时序',status:'草稿',publishable:item.trial_status==='PASS'&&templatePrivacyCheck(item.trial_run?.rule_report).passed,processing:false,summary:`${item.field_count||0} 字段 · ${item.coverage_profile_count||0} 标签组合`,updatedAt:formatDateTime(item.updated_at),kind:'time-draft',raw:item}));
-    const coldPublishedRows=coldChainTemplates.map(item=>({key:`time-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'时序',businessType:item.business_type||'温湿度时序数据',status:'已发布',taskReferences:taskReferences(item.template_id),summary:`${item.parameter_count||0} 字段 · ${(item.generation_rule_count||0)+(item.quality_rule_count||0)} 规则`,updatedAt:formatDateTime(item.updated_at),kind:'time-published',raw:item}));
-    return demoTemplatePairs([...documentMockDraftRows,...documentDraftRows,...documentPublishedRows,...conversationDraftRows,...conversationPublishedRows,...coldDraftRows,...coldPublishedRows]);
-  },[jobs,templates,conversationDrafts,conversationTemplates,coldChainDrafts,coldChainTemplates]);
+    const coldPublishedRows=coldChainTemplates.map(item=>({key:`time-published/${item.template_id}/${item.version}`,id:item.template_id,name:item.name,dataType:'时序',businessType:item.business_type||'温湿度时序数据',status:'已发布',summary:`${item.parameter_count||0} 字段 · ${(item.generation_rule_count||0)+(item.quality_rule_count||0)} 规则`,updatedAt:formatDateTime(item.updated_at),kind:'time-published',raw:item}));
+    const allRows=[...documentMockDraftRows,...documentDraftRows,...documentPublishedRows,...conversationDraftRows,...conversationPublishedRows,...coldDraftRows,...coldPublishedRows];
+    const presets=demoTemplatePairs(allRows).map(row=>({...row,preset:row.status==='已发布'}));
+    const represented=new Set(presets.map(row=>row.raw));
+    return [...presets,...allRows.filter(row=>!represented.has(row.raw))].map(row=>{
+      return {...row,taskReferences:templateReferences(row,tasks)};
+    });
+  },[tasks,jobs,templates,conversationDrafts,conversationTemplates,coldChainDrafts,coldChainTemplates]);
   const businessTypeOptions=useMemo(()=>[...new Set(unifiedRows.map(row=>row.businessType).filter(Boolean))].sort(),[unifiedRows]);
   const filteredRows=useMemo(()=>unifiedRows.filter(row=>(filter==='全部'||row.dataType===filter)&&(statusFilter==='全部'||row.status===statusFilter)&&(businessTypeFilter==='全部'||row.businessType===businessTypeFilter)&&(!query||row.name.includes(query)||row.id.includes(query)||row.businessType.includes(query))),[unifiedRows,filter,statusFilter,businessTypeFilter,query]);
   const updateJob = updated => {
@@ -534,7 +530,9 @@ export function TemplateCenter({ onCreatingChange, creating = false }) {
       message.success('模板已复制为草稿');refresh();
     }catch(error){message.error(error.message);}
   };
-  const deleteUnified=row=>Modal.confirm({title:`删除模板“${row.name}”？`,content:'删除后不可恢复，请确认是否删除该模板。',okText:'确认删除',okType:'danger',cancelText:'取消',onOk:()=>{
+  const deleteUnified=row=>{
+    if(!canDeleteTemplate(row))return;
+    return Modal.confirm({title:`删除模板“${row.name}”？`,content:'删除后不可恢复，请确认是否删除该模板。',okText:'确认删除',okType:'danger',cancelText:'取消',onOk:()=>{
     if(row.kind==='document-draft')setJobs(current=>current.filter(item=>item.id!==row.raw.id));
     if(row.kind==='document-published')setTemplates(current=>current.filter(item=>!(item.template_id===row.raw.template_id&&item.version===row.raw.version)));
     if(row.kind==='conversation-draft')setConversationDrafts(current=>current.filter(item=>item.draft_id!==row.raw.draft_id));
@@ -543,6 +541,7 @@ export function TemplateCenter({ onCreatingChange, creating = false }) {
     if(row.kind==='time-published')setColdChainTemplates(current=>current.filter(item=>item.template_id!==row.raw.template_id));
     message.success('模板已删除');
   }});
+  };
   const columns = [
     {title:'模板名称 / ID',dataIndex:'name',width:270,render:(value,row)=><div><Button type="link" className="name-link" onClick={()=>showTemplateDetail(row)}>{value}{row.status==='草稿'&&!String(value).endsWith('（草稿）')?'（草稿）':''}</Button><div className="muted-id">{row.id}</div></div>},
     {title:'数据类型',dataIndex:'dataType',width:120},
@@ -550,7 +549,7 @@ export function TemplateCenter({ onCreatingChange, creating = false }) {
     {title:'状态',dataIndex:'status',width:110,render:value=><Tag color={value==='已发布'?'green':'blue'}>{value}</Tag>},
     {title:'任务引用',width:110,render:(_,row)=>{const references=row.taskReferences||[];const count=references.length;return count?<Tooltip title={<div>{references.map(name=><div key={name}>{name}</div>)}</div>}><Text className="template-reference-count">{count}</Text></Tooltip>:<Text>0</Text>;}},
     {title:'更新时间',dataIndex:'updatedAt',width:185,sorter:(a,b)=>String(a.updatedAt||'').localeCompare(String(b.updatedAt||'')),sortOrder:timeOrder},
-    {title:'操作',fixed:'right',width:240,render:(_,row)=>{const isDraft=row.status==='草稿';const references=row.taskReferences||[];return <Space size={0} className="template-row-actions"><Button type="link" size="small" onClick={()=>showTemplateDetail(row)}>详情</Button><Button type="link" size="small" disabled={!isDraft} title={isDraft?'编辑模板':'已发布模板不可编辑，请复制为草稿后修改'} onClick={()=>editUnified(row)}>编辑</Button><Button type="link" size="small" onClick={()=>copyUnified(row)}>复制</Button><Button type="link" size="small" danger disabled={references.length>0} title={references.length?`已有 ${references.length} 个任务引用，不能删除`:'删除模板'} onClick={()=>deleteUnified(row)}>删除</Button></Space>;}},
+    {title:'操作',fixed:'right',width:240,render:(_,row)=>{const isDraft=row.status==='草稿';const references=row.taskReferences||[];return <Space size={0} className="template-row-actions"><Button type="link" size="small" onClick={()=>showTemplateDetail(row)}>详情</Button><Button type="link" size="small" disabled={!isDraft} title={isDraft?'编辑模板':'已发布模板不可编辑，请复制为草稿后修改'} onClick={()=>editUnified(row)}>编辑</Button><Button type="link" size="small" onClick={()=>copyUnified(row)}>复制</Button><Button type="link" size="small" danger disabled={!canDeleteTemplate(row)} title={row.preset?'预置模板不可删除':references.length?`已有 ${references.length} 个任务引用，不能删除`:'删除模板'} onClick={()=>deleteUnified(row)}>删除</Button></Space>;}},
   ];
   const sortedRows=useMemo(()=>{
     if(!timeOrder)return filteredRows;

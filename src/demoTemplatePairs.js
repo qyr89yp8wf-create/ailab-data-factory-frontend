@@ -32,8 +32,8 @@ export function demoTemplatePairs(rows){
   {id:'TEMPLATE-TS-20260902-CC1024',name:'冷藏集装箱多变量时序模板',type:'时序',business:'温湿度时序数据',draft:'time-draft',published:'time-published',preferred:'COLDTPL-REEFER-MODEL-DEMO-V2'},
  ];
  return definitions.flatMap(group=>{
-  const draft=latest(rows.filter(r=>r.kind===group.draft&&(!group.match||group.match(r))));
-  const published=rows.find(r=>r.kind===group.published&&r.id===group.preferred)||latest(rows.filter(r=>r.kind===group.published));
+  const draft=latest(rows.filter(r=>r.kind===group.draft&&(r.raw?._mockCatalog||/DEMO|MOCK/i.test(r.id))&&(!group.match||group.match(r))));
+  const published=rows.find(r=>r.kind===group.published&&r.id===group.preferred);
   if(!draft&&!published)return [];
   const pair=[draft,published||{...draft,kind:group.published,raw:{...draft.raw},status:'已发布'}];
   const references=[...new Set(rows.filter(r=>r.kind===group.published).flatMap(r=>r.taskReferences||[]))];

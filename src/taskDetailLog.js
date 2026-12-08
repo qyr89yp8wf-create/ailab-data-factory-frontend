@@ -1,3 +1,5 @@
+import {appendZipFiles} from './qualityResultDownload.js';
+import {sampleOutcome, badcaseAt, logSampleId} from './taskExecution.js';
 export function taskUsageSummary(task) {
   const usage=task.apiUsage||task.backendJob?.api_usage||task.backendJob?.usage||{};
   const summary=task.executionSummary||{};
@@ -49,10 +51,33 @@ export function buildTaskDetailLog(task, outputDataset, qualityReportId) {
   };
 }
 
-export function downloadTaskLog(taskId,json) {
-  const url=URL.createObjectURL(new Blob([json],{type:'application/json;charset=utf-8'}));
+export function buildSampleLogZip(task, summary) {
+  const lines = [];
+  const processed = task.execution?.processed || 0;
+  for (let index = 0; index < processed; index++) {
+    const outcome = sampleOutcome(task, index);
+    const failure = outcome.failed ? badcaseAt(task, index) : null;
+    const stages = outcome.trace.map(entry => {
+      const step = task.execution.steps[entry.stepIndex];
+      return {stage:step.name, model:step.model, attempts:entry.attempts, status:entry.status, duration_ms:entry.duration_ms??entry.durationMs??null};
+    });
+    lines.push(JSON.stringify({sample_id:failure?.sampleId || logSampleId(task,index), stages,
+      status:outcome.failed?'ERROR':'SUCCESS', error:failure?.errorMessage || null}));
+  }
+  const emptyZip = new Uint8Array(22);
+  emptyZip.set([80,75,5,6]);
+  const boundedSummary={task_id:task.id, task_name:task.name, status:task.status,
+    recorded_samples:lines.length,execution_summary:summary.execution_summary,usage_summary:summary.usage_summary};
+  return appendZipFiles(emptyZip,[
+    {name:'sample_logs.jsonl',content:lines.length ? lines.join('\n')+'\n' : ''},
+    {name:'summary.json',content:JSON.stringify(boundedSummary,null,2)}
+  ]);
+}
+
+export function downloadTaskLog(task,json) {
+  const url=URL.createObjectURL(buildSampleLogZip(task,JSON.parse(json)));
   const anchor=document.createElement('a');
-  anchor.href=url;anchor.download=`${taskId}-运行日志.json`;
+  anchor.href=url;anchor.download=task.id+'-样本执行明细.zip';
   document.body.appendChild(anchor);anchor.click();anchor.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

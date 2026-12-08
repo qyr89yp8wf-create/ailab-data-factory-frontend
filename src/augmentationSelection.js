@@ -13,7 +13,9 @@ export function augmentationPool(report,mode='pass',threshold=100){
  const minScore=sorted[0]?.score??null,maxScore=sorted.at(-1)?.score??null;
  const effectiveThreshold=count?Math.min(maxScore,Math.max(minScore,Number.isFinite(threshold)?threshold:maxScore)):null;
  const selected=valid.filter(r=>mode==='pass'?r.failed.length===0:r.score>=effectiveThreshold);
- const uncheckedIds=report?.sampleResults?.filter(s=>{const results=rules.map(r=>s.ruleResults?.find(x=>x.id===r.id));return results.length>0&&results.every(r=>r&&['NOT_SELECTED','NOT_RUN'].includes(r.status));}).map(s=>s.sampleId);
- const uncheckedCount=uncheckedIds?uncheckedIds.length:Math.max(0,Number(report?.notSelectedSampleCount||0)+Number(report?.notRunSampleCount||0));
- return {rows,selected,minScore,maxScore,effectiveThreshold,uncheckedCount,uncheckedStart:n,uncheckedIds,validCount:count,passCount:valid.filter(r=>!r.failed.length).reduce((n,r)=>n+r.weight,0),count:selected.reduce((n,r)=>n+r.weight,0),median,period,slots:selected.map(r=>r.index),sampleIds:report?.sampleResults?selected.map(r=>r.sampleId):undefined};
+ const uncheckedIds=report?.sampleResults?.filter(s=>{const results=rules.map(r=>s.ruleResults?.find(x=>x.id===r.id));return results.length>0&&results.every(r=>r&&r.status==='NOT_SELECTED');}).map(s=>s.sampleId);
+ const uncheckedSet=new Set(uncheckedIds||[]);
+ const indeterminateCount=rows.filter(r=>!r.valid && !uncheckedSet.has(r.sampleId)).reduce((sum,r)=>sum+r.weight,0);
+ const uncheckedCount=uncheckedIds?uncheckedIds.length:Math.max(0,Number(report?.notSelectedSampleCount||0));
+ return {rows,selected,indeterminateCount,minScore,maxScore,effectiveThreshold,uncheckedCount,uncheckedStart:n+Number(report?.notRunSampleCount||0),uncheckedIds,validCount:count,passCount:valid.filter(r=>!r.failed.length).reduce((n,r)=>n+r.weight,0),count:selected.reduce((n,r)=>n+r.weight,0),median,period,slots:selected.map(r=>r.index),sampleIds:report?.sampleResults?selected.map(r=>r.sampleId):undefined};
 }
