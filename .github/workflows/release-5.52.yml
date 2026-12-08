@@ -2,7 +2,7 @@ name: Publish v5.52
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-5.52.yml']
+    paths: ['.github/workflows/release-5.52.yml', 'src/templateReferences.js']
 permissions:
   contents: write
 jobs:
